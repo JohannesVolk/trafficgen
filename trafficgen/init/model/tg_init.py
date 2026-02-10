@@ -98,54 +98,47 @@ class initializer(pl.LightningModule):
     #             param.data.normal_(0, 1 / math.sqrt(param.shape[1]))
     #         else:
     #             param.data.normal_(0, math.sqrt(2) / math.sqrt(param.shape[1]))
+    
+    def sample_from_distribution(self, pred, center_lane, repeat_num=5, temperature=1.0):
+        # 1. Apply Temperature to the lane probabilities
+        # We use log_softmax to stay numerically stable
+        prob_logits = torch.log(pred['prob'][0] + 1e-9) 
+        scaled_probs = torch.softmax(prob_logits / temperature, dim=-1)
 
-    def sample_from_distribution(self, pred, center_lane, repeat_num=5):
-        prob = pred['prob'][0]
-        max_prob = 0
+        # 2. Sample the lane index ONCE (Pure Stochastic Sampling)
+        # This removes the "max_prob" bias that made the 1st agent deterministic
+        the_indx = torch.multinomial(scaled_probs, 1).item()
 
-        for i in range(2):
-            indx = choices(list(range(prob.shape[-1])), prob)[0]
-            vec_logprob_ = prob[indx]
-            if vec_logprob_ > max_prob:
-                the_indx = indx
-                max_prob = max(vec_logprob_, max_prob)
-
-        # idx_list = []
-        prob_list = []
         agents_list = []
-        # pos = torch.clip(pred['pos'], min=-0.5, max=0.5)
+        prob_list = []
+        
+        # Pre-extract deterministic features
         speed = torch.clip(pred['speed'], min=0)
         vel_heading = pred['vel_heading']
+
         for i in range(repeat_num):
+            # 3. Sample continuous attributes from the GMMs
             pos = torch.clip(pred['pos'].sample(), min=-0.5, max=0.5)
-            pos_logprob = pred['pos'].log_prob(pos)
-
             heading = torch.clip(pred['heading'].sample(), min=-np.pi / 2, max=np.pi / 2)
-            heading_logprob = pred['heading'].log_prob(heading)
-
-            # vel_heading = torch.clip(pred['vel_heading'].sample(),min=-np.pi/2,max=np.pi/2)
-            # vel_heading_logprob = pred['vel_heading'].log_prob(vel_heading)
-
             bbox = torch.clip(pred['bbox'].sample(), min=1.5)
-            bbox_logprob = pred['bbox'].log_prob(bbox)
 
-            # speed = torch.clip(pred['speed'].sample(),min=0)
-            # speed_logprob = pred['speed'].log_prob(speed)
+            # Calculate log_probs for the scoring logic
+            pos_logprob = pred['pos'].log_prob(pos)[0, the_indx]
+            heading_logprob = pred['heading'].log_prob(heading)[0, the_indx]
+            bbox_logprob = pred['bbox'].log_prob(bbox)[0, the_indx]
 
             agents = get_agent_pos_from_vec(center_lane, pos[0], speed[0], vel_heading[0], heading[0], bbox[0])
+            
             agents_list.append(agents)
-            pos_logprob_ = pos_logprob[0, the_indx]
-            heading_logprob_ = heading_logprob[0, the_indx]
-            # vel_heading_logprob_ = vel_heading_logprob[0,the_indx]
-            bbox_logprob_ = bbox_logprob[0, the_indx]
-            # speed_logprob_ = speed_logprob[0,the_indx]
-            all_prob = heading_logprob_ + bbox_logprob_ + pos_logprob_
+            # Total probability for this specific variation
+            all_prob = heading_logprob + bbox_logprob + pos_logprob
             prob_list.append(all_prob)
 
-        # max_indx = np.argmax(prob_list)
+        # Pick the best variation out of the 5 samples for the chosen lane
         max_indx = torch.stack(prob_list).argmax().item()
         max_agents = agents_list[max_indx]
-        return max_agents, prob, the_indx
+        
+        return max_agents, pred['prob'][0], the_indx
 
     def output_to_dist(self, para, n):
         # if n = 2, dim = 5 = 2 + 3, if n = 1, dim = 2 = 1 + 1
@@ -331,7 +324,7 @@ class initializer(pl.LightningModule):
         heat_maps = []
         prob_list = []
         shapes = []
-
+        
         for i in range(context_num):
             context_agent = data['agent'][0, [i]].cpu().numpy()
             context_agent = WaymoAgent(context_agent)
@@ -343,17 +336,17 @@ class initializer(pl.LightningModule):
 
         minimum_agent = self.cfg['pad_num']
         center = data['center'][0]
-        center_mask = data['center_mask'][0].cpu().numpy()
+        # center_mask = data['center_mask'][0].cpu().numpy()
+
+        data['agent_mask'][:, :] = 0
+
 
         for i in range(context_num, max(agent_num, minimum_agent)):
             data['agent_mask'][:, :i] = 1
-            data['agent_mask'][:, i:] = 0
-
             pred = self.forward(data, False)
-
             pred['prob'][:, idx_list] = 0
             cnt = 0
-            while cnt < 3:
+            while cnt < 5:
                 agents, prob, indx = self.sample_from_distribution(pred, center)
                 the_agent = agents.get_agent(indx)
                 poly = the_agent.get_polygon()[0]

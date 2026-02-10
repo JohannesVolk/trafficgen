@@ -2,7 +2,7 @@
 format_version: 4
 device_num: 1
 map_size: 50
-device: 'cpu'
+device: 'gpu'
 
 use_cache: True
 debug: True

@@ -35,6 +35,7 @@ class TrafficGen:
             os.path.join(TRAFFICGEN_ROOT, "traffic_generator", "ckpt", "act.ckpt")
         )
         init_dataset = InitDataset(cfg)
+        self.init_model.cfg = cfg
         self.data_loader = DataLoader(init_dataset, shuffle=False, batch_size=1, num_workers=0)
 
     def wash(self, batch):
@@ -63,6 +64,7 @@ class TrafficGen:
 
         # Call the initialization model
         # The output is a dict with these keys: center, rest, bound, agent
+        
         model_output = self.init_model.inference(batch, context_num=context_num)
 
         center = batch['center'][0].cpu().numpy()
@@ -259,7 +261,13 @@ class TrafficGen:
             heading_pred = pred['heading']
             all_pred = torch.cat([pos_pred, velo_pred, heading_pred.unsqueeze(-1)], dim=-1)
 
-            best_pred_idx = torch.argmax(prob, dim=-1)
+            # To encourage more dynamic behaviors like lane changes, we can sample from the
+            # prediction distribution instead of always taking the most likely trajectory.
+            if np.random.rand() < 0.5:  # 50% chance to sample
+                best_pred_idx = torch.multinomial(torch.softmax(prob, dim=-1), 1).squeeze(-1)
+            else:
+                best_pred_idx = torch.argmax(prob, dim=-1)
+
             best_pred_idx = best_pred_idx.view(agent_num, 1, 1, 1).repeat(1, 1, *all_pred.shape[2:])
             best_pred = torch.gather(all_pred, dim=1, index=best_pred_idx).squeeze(1).cpu().numpy()
 

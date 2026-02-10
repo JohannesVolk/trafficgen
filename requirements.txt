@@ -10,3 +10,8 @@ pyyaml
 imageio
 wandb
 yapf==0.30.0
+torch
+torchvision
+torchaudio
+ipykernel 
+metadrive
