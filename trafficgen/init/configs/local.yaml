@@ -6,7 +6,7 @@ device: 'gpu'
 
 use_cache: False
 debug: True
-data_path: 'data/preprocessed_tf'
+data_path: 'init/sample_data_from_metadrive'
 sample_gap: 20
 
 # max_epoch: 50
