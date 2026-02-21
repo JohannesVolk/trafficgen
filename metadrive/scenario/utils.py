@@ -360,8 +360,8 @@ def read_scenario_data(file_path, centralize=False):
     """
     assert SD.is_scenario_file(file_path), "File: {} is not scenario file".format(file_path)
     with open(file_path, "rb") as f:
-        # unpickler = CustomUnpickler(f)
         data = pickle.load(f)
+
     data = ScenarioDescription(data)
     if centralize:
         data = ScenarioDescription.centralize_to_ego_car_initial_position(data)

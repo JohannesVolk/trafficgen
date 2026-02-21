@@ -6,7 +6,7 @@ try:
     import tensorflow as tf
 except ImportError:
     pass
-import scenario_pb2
+from . import scenario_pb2
 import os
 import pickle
 import numpy as np
